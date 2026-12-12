@@ -1,6 +1,6 @@
 [package]
 name = "sosie"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 description = "Anonymize or pseudonymize a mysqldump dump in streaming, driven by a YAML config"
 license = "MIT OR Apache-2.0"
@@ -8,6 +8,16 @@ repository = "https://github.com/mlejeunedev/sosie/"
 readme = "README.md"
 keywords = ["mysql", "anonymization", "gdpr", "dump", "cli"]
 categories = ["command-line-utilities"]
+# Only what users need: no fixtures, tests, internal docs or CI files on crates.io.
+include = [
+    "src/**",
+    "Cargo.toml",
+    "Cargo.lock",
+    "README.md",
+    "README_FR.md",
+    "LICENSE.md",
+    "CHANGELOG.md",
+]
 
 [dependencies]
 anyhow = "1.0.104"

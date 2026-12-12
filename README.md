@@ -1,91 +1,87 @@
-# Sosie
+<div align="center">
+  <h1>Sosie</h1>
+  <p><strong>Copy your production MySQL database to a developer laptop, without a single real piece of personal data.</strong></p>
+  <p><strong>English</strong> · <a href="README_FR.md">Français</a></p>
+</div>
 
-[![crates.io](https://img.shields.io/crates/v/sosie.svg)](https://crates.io/crates/sosie)
-[![pipeline](https://gitlab.com/mlejeune/sosie/badges/main/pipeline.svg)](https://gitlab.com/mlejeune/sosie/-/pipelines)
-[![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE.md)
+<p align="center">
+  <a href="https://crates.io/crates/sosie"><img src="https://img.shields.io/crates/v/sosie.svg?style=flat-square" alt="crates.io"></a>
+  <a href="https://gitlab.com/mlejeune/sosie/-/pipelines"><img src="https://gitlab.com/mlejeune/sosie/badges/main/pipeline.svg" alt="pipeline"></a>
+  <a href="https://github.com/mlejeunedev/sosie/releases"><img src="https://img.shields.io/github/v/release/mlejeunedev/sosie?style=flat-square&label=release" alt="release"></a>
+  <a href="LICENSE.md"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg?style=flat-square" alt="license"></a>
+</p>
 
-**Copy a production MySQL database to a developer laptop without a single real piece of personal data ending up there.**
+<p align="center">
+  <a href="https://github.com/mlejeunedev/sosie">GitHub</a> · <a href="https://gitlab.com/mlejeune/sosie">GitLab</a>
+</p>
 
-Sosie reads a `mysqldump` dump, replaces sensitive columns (email, name, phone, IBAN, address...) with fake but plausible values, and writes back a valid SQL dump — streaming, without ever loading the whole file into memory.
+```text
+$ sosie init --from dump.sql --out sosie.yaml
+sosie.yaml generated from dump.sql: 16 rule(s), 4 decision(s) to make in `review:`.
 
-```bash
-mysqldump my_db | sosie transform --config sosie.yaml > dump_clean.sql
-mysql my_db_dev < dump_clean.sql
+$ sosie check --from dump.sql --config sosie.yaml
+check OK: 6 tables, no sensitive column without a rule.
+
+$ sosie transform --from dump.sql --config sosie.yaml --out dump_clean.sql
+✔ anonymize  16 rows · 6 tables · 0.0s
+  address       3 rows · 3 columns
+  bank_account  2 rows · 3 columns
+  user          5 rows · 6 columns
 ```
 
-```
--- before
-(1,'jean.dupont@gmail.com','Jean','Dupont','0612345678','1985-03-14','$2y$13$abcd…','tok_a1b2c3d4e5f6','jeanjean',…)
--- after
-(1,'claire.andre.504a71@example.org','Theo','Lefebvre','0795958940','1985-08-26','$2y$13$DEVONLY…',NULL,NULL,…)
+```text
+before  (1,'jean.dupont@gmail.com','Jean','Dupont','0612345678','1985-03-14','$2y$13$abcd…','tok_a1b2c3d4e5f6','jeanjean',…)
+after   (1,'ines.bertrand.de253d@example.org','Melanie','Lefevre','0687235353','1984-06-09','$2y$13$DEVONLY…',NULL,NULL,…)
 ```
 
 ## Why
 
-A raw production dump on a developer laptop is a personal data leak waiting to happen. The usual alternatives are poor: fixtures never look like real production, a homemade SQL script is slow and quickly goes stale, and re-running the same anonymizing queries by hand every time doesn't scale.
+Developers need realistic data to reproduce production bugs. The usual options all fall short:
 
-Sosie automates this with one simple rule: **by default, it refuses to run if a column that looks like personal data has no explicit rule.**
+- **Fixtures** never look like production, so the bug you are chasing doesn't show up.
+- **A raw production dump** puts customer data on a laptop: a GDPR incident waiting to happen.
+- **A homemade SQL script** is slow, and quietly misses the column someone added last month.
+- **Existing tools** are heavy to set up or no longer maintained.
+
+Sosie reads your `mysqldump`, replaces sensitive columns with fake but plausible values, and writes back a valid SQL dump. One rule makes it safe: **it refuses to run if a column that looks like personal data has no explicit rule.**
 
 ## Features
 
-- **Streaming** — the dump is processed one statement at a time: 1 GB and 17 million rows in ~30 s, under 100 MB of RAM (Apple M1 Pro). Only the deduplication state of `UNIQUE` columns grows with the data.
-- **Guided setup** — `sosie init` scans the schema *and the content* of your dump and generates a ready-to-review config. Ambiguous columns come with a cautious default rule: you only confirm or change them.
-- **Safe by default** — `check` fails in CI if a sensitive column has no rule; `transform` refuses to start as a last resort.
-- **Fakes that look real** — IBANs with a valid checksum, well-formed phone numbers, plausible addresses and dates. `UNIQUE` / `PRIMARY KEY` values stay unique, `NOT NULL` columns never get a `NULL`.
-- **Anonymize or pseudonymize** — a random key per run (irreversible), or a stable key from `SOSIE_KEY` for reproducible output across exports.
-- **Byte-exact passthrough** — everything that isn't transformed is written back unchanged.
-- **Data-free reports** — the end-of-run summary only contains counters, never a data value.
+- **Streaming**: 1 GB and 17 million rows in about 30 s, under 100 MB of RAM (Apple M1 Pro). Works from a file or a pipe.
+- **Guided setup**: `sosie init` reads the schema *and* a sample of the data, then writes a ready-to-review config.
+- **Safe by default**: `sosie check` fails in CI when a sensitive column has no rule, and `transform` refuses to start.
+- **Fakes that look real**: valid IBAN checksums, French phone numbers, addresses, SIREN/SIRET. `UNIQUE` values stay unique, `NOT NULL` is respected, `VARCHAR(n)` lengths fit.
+- **Anonymize or pseudonymize**: a throwaway random key per run, or a stable key (`SOSIE_KEY`) for identical output across exports.
+- **Nothing else touched**: everything that isn't transformed is copied byte for byte, and the report only holds counters, never a value.
 
-## Installation
+## Quick Start
 
-Sosie is a single command-line binary, `sosie`. There are two ways to get it — pick the one that matches your machine:
-
-| You have… | Use | Time |
-|---|---|---|
-| Rust installed (`cargo --version` prints a version) | [Option A — `cargo install`](#option-a--you-already-have-rust) | ~1 min (compiles) |
-| No Rust, and you don't want to install it | [Option B — prebuilt binary](#option-b--you-dont-have-rust-prebuilt-binary) | ~1 min (download) |
-
-Not sure? Run `cargo --version`. If you get "command not found", take option B.
-
-### Option A — you already have Rust
-
-Sosie is published on [crates.io](https://crates.io/crates/sosie). A recent stable toolchain from [rustup](https://rustup.rs) is enough, on any OS (servers included):
+**Install with Cargo** (Rust from [rustup](https://rustup.rs))
 
 ```bash
 cargo install --locked sosie
-sosie --version
 ```
 
-`cargo install` puts `sosie` in `~/.cargo/bin`, which rustup already added to your `PATH`: the `sosie` command works from any directory. To upgrade later, run the same `cargo install --locked sosie` again.
+<details>
+<summary><strong>No Rust? Use a prebuilt binary</strong></summary>
 
-### Option B — you don't have Rust (prebuilt binary)
-
-Download the archive for your platform from the [GitHub Releases page](https://github.com/mlejeunedev/sosie/releases):
-
-| Platform | Archive |
-|---|---|
-| macOS, Apple Silicon (M1, M2…) | `sosie-<version>-aarch64-apple-darwin.tar.gz` |
-| macOS, Intel | `sosie-<version>-x86_64-apple-darwin.tar.gz` |
-| Linux x86_64 | `sosie-<version>-x86_64-unknown-linux-gnu.tar.gz` |
-| Windows x86_64 | `sosie-<version>-x86_64-pc-windows-msvc.zip` |
-
-**macOS / Linux** — extract, then move the binary to a directory in your `PATH` so `sosie` works from anywhere:
+Download the archive for your platform from [GitHub Releases](https://github.com/mlejeunedev/sosie/releases): macOS (Apple Silicon, Intel), Linux x86_64 or Windows x86_64.
 
 ```bash
 tar xzf sosie-<version>-<platform>.tar.gz
 cd sosie-<version>-<platform>
-xattr -d com.apple.quarantine ./sosie   # macOS only, see below
+xattr -d com.apple.quarantine ./sosie   # macOS only: the binary isn't signed
 sudo mv sosie /usr/local/bin/
 sosie --version
 ```
 
-- **macOS:** the binary isn't signed, so without the `xattr` line macOS blocks it on first launch ("Apple could not verify…"). The command removes that block once and for all.
-- **Linux:** the prebuilt binary needs a recent glibc (Ubuntu 24.04+, Debian 13+ or equivalent). On an older distribution, install Rust and use option A.
-- Don't want to touch `/usr/local/bin`? Skip the `mv` line and call the binary by its path instead: `./sosie --version` (and `./sosie init …` in the commands below).
+- **Linux**: the binary needs a recent glibc (Ubuntu 24.04+, Debian 13+). On older systems, use `cargo install`.
+- **Windows**: extract the `.zip` and run `.\sosie.exe --version`; add the folder to your `PATH` to call it from anywhere.
 
-**Windows** — extract the `.zip`, open a terminal in the extracted folder and run `.\sosie.exe --version`. To call `sosie` from anywhere, add that folder to your `PATH` (System settings → Environment variables).
+</details>
 
-### From source (contributors)
+<details>
+<summary><strong>Build from source</strong></summary>
 
 ```bash
 git clone https://github.com/mlejeunedev/sosie.git
@@ -94,115 +90,110 @@ cargo build --release
 ./target/release/sosie --help
 ```
 
-## Quick start
+</details>
 
-The whole workflow, start to finish — three Sosie commands (`init`, `check`, `transform`) and a single manual step:
-
-| Step | Command | What it does | Who works |
-|---|---|---|---|
-| 1 | `mysqldump` | exports the real database to a SQL file | you, one command |
-| 2 | `sosie init` | analyzes the dump and **writes** a starter `sosie.yaml` | Sosie |
-| 3 | *(editing)* | you **review** the few columns Sosie couldn't decide alone | **you — the only manual step** |
-| 4 | `sosie check` | **verifies** the config covers every sensitive column | Sosie |
-| 5 | `sosie transform` | **produces** the anonymized dump | Sosie |
-| 6 | `mysql` | imports the anonymized dump locally | you, one command |
-
-**1. Dump the database to anonymize** — plain `mysqldump`, nothing Sosie-specific:
+**Run**
 
 ```bash
-mysqldump --single-transaction my_db > dump.sql
+mysqldump --single-transaction my_db > dump.sql                           # 1. export the real database
+sosie init --from dump.sql --out sosie.yaml                               # 2. generate a starter config
+#                                                                           3. review `review:` in sosie.yaml (the only manual step)
+sosie check --from dump.sql --config sosie.yaml                           # 4. make sure every sensitive column is covered
+sosie transform --from dump.sql --config sosie.yaml --out dump_clean.sql  # 5. produce the anonymized dump
+mysql my_db_dev < dump_clean.sql                                          # 6. import it locally
 ```
 
-**2. Generate a starter config with `sosie init`** — Sosie reads the table structure *and* a sample of the data, recognizes personal data (emails, names, phones, IBANs, addresses…) and writes a `sosie.yaml` with one rule per sensitive column:
+Or in one pipe, once the config exists:
 
 ```bash
-sosie init --from dump.sql --out sosie.yaml
+mysqldump my_db | sosie transform --config sosie.yaml > dump_clean.sql
 ```
 
-It ends with a summary such as `12 column rule(s), 1 pattern(s), 4 decision(s) to confirm`. The last number is your work for step 3.
+Commit `sosie.yaml` with your code. When the schema changes, `sosie check` tells you which new column needs a decision.
 
-**3. Review the config — the human step.** Open `sosie.yaml`. It has four sections where columns are decided, each column in **one place only**:
+## Configuration
 
-| Section | Contains | Your job |
+`sosie init` writes the file for you. Each column is decided in **one place only**:
+
+```yaml
+version: 1
+source:
+  kind: mysql
+mode: anonymize                # or pseudonymize
+
+tables:                        # columns Sosie is sure about
+  user:
+    email: email
+    first_name: first_name
+    password: null
+    birth_date: { preset: date_shift, days: 365 }
+
+columns:                       # one rule for many columns (`*` = anything)
+  "*.phone": phone
+
+exclude:                       # kept as is, never anonymized
+  - products.*
+
+review:                        # to decide: `check` fails until this is empty
+  order.notes: null            # free text
+```
+
+| Section | What it holds | Your job |
 |---|---|---|
-| `tables:` | columns Sosie is **sure** about, with their rule (`email: email`) | nothing — glance at it |
-| `columns:` | rules for several columns at once (`"*.phone": phone`) | nothing — it's also where confirmed `review` lines go |
-| `exclude:` | columns to **keep as is**, never anonymized | fill it with the harmless ones |
-| `review:` | columns Sosie **isn't sure** about, each with a default rule | **empty it** |
+| `tables` | columns detected with confidence, with their rule | glance at it |
+| `columns` | glob patterns, and the `review` lines you confirm | move confirmed lines here |
+| `exclude` | harmless columns (product names, descriptions…) | add false positives |
+| `review` | uncertain columns, with a cautious default rule | **empty it** |
 
-**`review:` is your to-do list.** Each line is a column that *might* hold personal data, with the safest default rule already written (it erases or fakes the value). For each line, decide:
+A rule is `keep`, `null`, `constant("…")` or a preset. Full reference: [`docs/CONFIGURATION.md`](https://gitlab.com/mlejeune/sosie/-/blob/main/docs/CONFIGURATION.md).
 
-- **It is personal data** → cut the line and paste it under `columns:` (change the rule if you want another one). The rule is now confirmed.
-- **It is harmless** (a product name, a catalog description) → put its key in `exclude:` and delete the line. The column will be copied as is.
+## Presets
 
-Generated by `init`:
+`hash` · `email` · `first_name` · `last_name` · `full_name` · `phone` · `date_shift` · `iban` · `bic` · `address_line` · `city` · `postcode` · `ip` · `siren` · `siret` · `vat`
 
-```yaml
-exclude: []
+Run `sosie presets` to see an example of each:
 
-review:
-  orders.comments: null              # free text
-  products.productName: full_name    # name (name)
+```text
+$ sosie presets
+email          example -> romain.garnier.59d199@example.org
+phone          0612345678 -> 0650788685
+iban           FR7630006000011234567890189 -> FR1124735780902526533963261
+siret          73282932000074 -> 98223307438177
+...
 ```
 
-After your review:
+## Anonymize or pseudonymize?
 
-```yaml
-columns:
-  orders.comments: null              # moved here: customers write phone numbers in it
+- **`anonymize`** (recommended): a random key per run, thrown away afterwards. Irreversible, and the output changes every time.
+- **`pseudonymize`**: the key comes from `SOSIE_KEY` (16+ characters). The same input always gives the same output, which keeps exports consistent with each other. Under GDPR, pseudonymized data is **still personal data**: protect the key.
 
-exclude:
-  - products.productName             # a product name, not a person
+## Limitations
 
-review: {}
-```
-
-When every line is decided, `review: {}` is empty. As long as it isn't, `sosie check` fails — so no guess reaches the output without a human having looked at it (meanwhile, the default rules apply: a forgotten line never leaks data). Same decision for many columns? Use a pattern: `- "*.*Description"` in `exclude:` covers every description column. The possible rules (`keep`, `null`, `constant("…")`, a preset) are described in [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md).
-
-**4. Check that everything is covered with `sosie check`** — re-analyzes the dump and compares it with your config:
-
-```bash
-sosie check --from dump.sql --config sosie.yaml
-```
-
-`check OK` means every sensitive column is decided, each in one place, and `review:` is empty. Otherwise it lists what's missing and exits with code 1 — fix the config and run it again.
-
-**5. Produce the anonymized dump with `sosie transform`:**
-
-```bash
-sosie transform --from dump.sql --config sosie.yaml --out dump_clean.sql
-```
-
-`dump_clean.sql` is a valid SQL dump, importable as is, where personal data has been replaced by consistent fake values (same structure, same format, `NOT NULL` constraints respected). Everything else is copied byte for byte.
-
-**6. Import locally**
-
-```bash
-mysql my_db_dev < dump_clean.sql
-```
-
-Next time the production database changes, keep your `sosie.yaml` (it's meant to be versioned with your code) and only rerun steps 1, 4, 5 and 6: `check` tells you if a new sensitive column appeared.
+- MySQL / MariaDB `mysqldump` only.
+- Generated values use the `fr_FR` locale only.
+- No compressed output: pipe it yourself (`sosie transform … | zstd -o out.sql.zst`).
 
 ## Documentation
 
-- [`docs/USAGE.md`](docs/USAGE.md) — full reference: commands, a complete walkthrough, presets, limitations.
-- [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) — `sosie.yaml` in detail: possible rule values, `anonymize` vs `pseudonymize`.
-- [`CHANGELOG.md`](CHANGELOG.md) — release history.
+- [`docs/USAGE.md`](https://gitlab.com/mlejeune/sosie/-/blob/main/docs/USAGE.md): every command, a complete walkthrough, limitations, testing at scale.
+- [`docs/CONFIGURATION.md`](https://gitlab.com/mlejeune/sosie/-/blob/main/docs/CONFIGURATION.md): `sosie.yaml` in detail.
+- [`CHANGELOG.md`](CHANGELOG.md): release history.
 
-## Current limitations
+## Contributing
 
-- MySQL / MariaDB only, `fr_FR` locale only for generated values.
-- No compressed output: pipe it yourself (`sosie transform … | zstd -o out.sql.zst`).
-
-## Development
+Issues and merge requests are welcome on [GitLab](https://gitlab.com/mlejeune/sosie) or [GitHub](https://github.com/mlejeunedev/sosie). CI runs these three commands:
 
 ```bash
-cargo test
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
+cargo test
 ```
 
-These three commands are the ones run by CI (`.gitlab-ci.yml`).
+To test at scale, generate a 1 GB synthetic dump:
+
+```bash
+cargo run --release --example gen_dump -- --size 1G --out fixtures/big/big.sql
+```
 
 ## License
 
