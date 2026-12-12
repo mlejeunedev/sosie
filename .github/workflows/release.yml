@@ -51,7 +51,7 @@ jobs:
           staging="sosie-${{ github.ref_name }}-${{ matrix.target }}"
           mkdir -p "$staging"
           cp "target/${{ matrix.target }}/release/sosie" "$staging/"
-          cp README.md LICENSE.md "$staging/"
+          cp README.md README_FR.md LICENSE.md "$staging/"
           tar czf "${staging}.tar.gz" "$staging"
           echo "ASSET=${staging}.tar.gz" >> "$GITHUB_ENV"
 
@@ -63,7 +63,7 @@ jobs:
           staging="sosie-${{ github.ref_name }}-${{ matrix.target }}"
           mkdir -p "$staging"
           cp "target/${{ matrix.target }}/release/sosie.exe" "$staging/"
-          cp README.md LICENSE.md "$staging/"
+          cp README.md README_FR.md LICENSE.md "$staging/"
           7z a "${staging}.zip" "$staging"
           echo "ASSET=${staging}.zip" >> "$GITHUB_ENV"
 

@@ -4,6 +4,17 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-12
+
+### Added
+
+- French README (`README_FR.md`), linked from the English one and shipped in release archives.
+
+### Changed
+
+- README rewritten: shorter, centered on the problem Sosie solves, with a terminal demo built from real output.
+- The crates.io package now only ships the sources, `Cargo.lock`, the READMEs, the license and the changelog (no fixtures, tests, internal docs or CI files).
+
 ## [0.2.0] - 2026-10-12
 
 ### Added
@@ -51,3 +62,4 @@ First public release.
 
 [0.1.0]: https://github.com/mlejeunedev/sosie/releases/tag/v0.1.0
 [0.2.0]: https://github.com/mlejeunedev/sosie/releases/tag/v0.2.0
+[0.2.1]: https://github.com/mlejeunedev/sosie/releases/tag/v0.2.1
