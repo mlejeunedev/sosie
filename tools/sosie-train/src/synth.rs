@@ -567,7 +567,7 @@ pub fn password_hash(rng: &mut Rng) -> String {
 pub fn token(rng: &mut Rng) -> String {
     match rng.random_range(0..3) {
         0 => format!("tok_{}", hex(rng, 24)),
-        1 => format!("sk_live_{}", hex(rng, 32)),
+        1 => format!("sk_fake_{}", hex(rng, 32)),
         _ => hex(rng, 64),
     }
 }
