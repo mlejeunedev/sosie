@@ -66,6 +66,9 @@ struct InitArgs {
     /// Config file to write.
     #[arg(long, default_value = "sosie.yaml")]
     out: PathBuf,
+    /// Rules only: don't consult the embedded detection model.
+    #[arg(long)]
+    no_model: bool,
 }
 
 #[derive(Parser, Debug)]
@@ -76,6 +79,10 @@ struct CheckArgs {
     /// `sosie.yaml` config file to check.
     #[arg(long)]
     config: PathBuf,
+    /// Rules only: don't consult the embedded detection model (same as
+    /// `defaults.model: off`).
+    #[arg(long)]
+    no_model: bool,
 }
 
 fn main() -> ExitCode {
@@ -213,7 +220,7 @@ fn tmp_path_for(path: &std::path::Path) -> PathBuf {
 
 fn cmd_init(args: InitArgs) -> Result<bool> {
     let tables = scan_with_progress(&args.from)?;
-    let init = scan::render_init_yaml(&tables);
+    let init = scan::render_init_yaml(&tables, &scan::Models::columns(!args.no_model));
     std::fs::write(&args.out, &init.yaml)
         .with_context(|| format!("writing {}", args.out.display()))?;
     println!(
@@ -236,7 +243,8 @@ fn cmd_init(args: InitArgs) -> Result<bool> {
 fn cmd_check(args: CheckArgs) -> Result<bool> {
     let config = Config::load(&args.config)?;
     let tables = scan_with_progress(&args.from)?;
-    let classifications = scan::classify(&tables);
+    let use_model = !args.no_model && config.defaults.model.enabled();
+    let classifications = scan::classify(&tables, &scan::Models::columns(use_model));
 
     let exempt = |table: &str| {
         config.skip_tables.iter().any(|t| t == table)

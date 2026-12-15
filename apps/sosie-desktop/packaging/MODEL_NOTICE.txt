@@ -1,0 +1,14 @@
+This directory holds a named-entity recognition model distributed with Sosie.
+
+config.json, model.safetensors
+  Davlan/xlm-roberta-base-ner-hrl, revision 253f557bd8249b8515114cfd7f71974fe5fa4d2f
+  https://huggingface.co/Davlan/xlm-roberta-base-ner-hrl
+  Licensed under the Academic Free License version 3.0
+  https://opensource.org/license/afl-3-0-php
+
+tokenizer.json
+  FacebookAI/xlm-roberta-base, revision e73636d4f797dec63c3081bb6ed5c7b0bb3f2089
+  https://huggingface.co/FacebookAI/xlm-roberta-base
+  Licensed under the MIT License
+
+The files are unmodified.

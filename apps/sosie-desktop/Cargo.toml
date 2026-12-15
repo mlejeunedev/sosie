@@ -1,0 +1,34 @@
+[package]
+name = "sosie-desktop"
+version = "0.1.0"
+edition = "2024"
+description = "Offline desktop app: drop a document, get a copy with its personal data replaced (sosie + NER)"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+name = "sosie_desktop"
+path = "src/lib.rs"
+
+[[bin]]
+name = "sosie-desktop"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1.0.104"
+async-channel = "2"
+csv = "1.4"
+encoding_rs = "0.8"
+gpui-kit = "1"
+hayro = "0.10"
+image = { version = "0.25", default-features = false }
+pdf-extract = "0.12"
+quick-xml = "0.42"
+sosie = { path = "../.." }
+sosie-ner = { path = "../../crates/sosie-ner", features = ["sosie"] }
+unicode-normalization = "0.1"
+url = "2"
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[build-dependencies]
+embed-resource = "3"

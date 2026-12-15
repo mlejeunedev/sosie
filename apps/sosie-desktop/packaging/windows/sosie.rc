@@ -1,0 +1,2 @@
+// GPUI loads the window icon from id 1.
+1 ICON "../icons/sosie.ico"

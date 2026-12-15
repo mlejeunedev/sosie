@@ -33,12 +33,15 @@ sosie init --from dump.sql --out sosie.yaml
 |---|---|---|
 | `--from <file>` | yes | the `mysqldump` file to analyze |
 | `--out <file>` | no (default `sosie.yaml`) | the config file to write — **overwritten** if it exists |
+| `--no-model` | no | rules only: don't consult the embedded detection model (see below) |
 
 **What it produces:** each column gets a confidence score, from its name and its content.
 
 - **Sure (score ≥ 0.8)** — a name or content that clearly matches an email, a phone number, an IBAN, an address, a password… The column gets its rule with no further ado: `email: email  # name`.
 - **Unsure (score 0.4–0.8)** — free text (`notes`, `comments`), a generic `name`, a JSON column containing a sensitive key… Sosie can't decide alone, so it writes the column **in the `review:` section only**, with **a default rule** — the cautious one: the suggested preset if there is one, otherwise `null` (value erased) — and the reason as a comment: `orders.comments: null  # free text`.
 - **Neutral (score < 0.4)** — ids, prices, dates, statuses… Not written: copied as is.
+
+Besides the rules, a small model embedded in sosie (~260 KB, no download, nothing leaves your machine) looks at columns the rules aren't sure about: opaque names (`CLI_NM`, `fname`), neutral names holding names or cities (`label`, `col1`). It can only **add** a suggestion, always in `review:`, never decide alone, and says so in the comment: `customers.CLI_NM: full_name  # model (full_name, p=0.83)`. When a rule and the model agree, both reasons are shown. `--no-model` (or `defaults.model: off` in `sosie.yaml`) gives strictly rule-based results.
 
 Two details that keep the file short:
 
@@ -122,6 +125,7 @@ sosie check --from dump.sql --config sosie.yaml
 |---|---|---|
 | `--from <file>` | yes | the dump to analyze (the same kind of dump you will transform) |
 | `--config <file>` | yes | the `sosie.yaml` to verify |
+| `--no-model` | no | rules only, same as `defaults.model: off` |
 
 **What it checks:** it re-analyzes the dump like `init`, then compares with the config. It fails (exit code 1) if:
 

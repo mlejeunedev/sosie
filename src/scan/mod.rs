@@ -8,11 +8,20 @@ use anyhow::Result;
 use crate::dump::mysql::MysqlParser;
 use crate::dump::{DumpParser, Event, SqlType, Value};
 use crate::presets;
+use crate::text::{self, EntityModel, PiiKind, Source};
+
+pub mod dict;
+pub mod features;
+pub mod model;
 
 const MAX_SAMPLES: usize = 200;
 
 pub const THRESHOLD_MANDATORY: f64 = 0.8;
 pub const THRESHOLD_REVIEW: f64 = 0.4;
+
+/// Share of samples a dictionary detector needs, and the score it gives (review zone).
+const DICTIONARY_RATIO: f64 = 0.5;
+const DICTIONARY_SCORE: f64 = 0.6;
 
 #[derive(Debug, Clone)]
 pub struct Classification {
@@ -36,6 +45,47 @@ impl Classification {
 
     pub fn is_review(&self) -> bool {
         self.score >= THRESHOLD_REVIEW
+    }
+}
+
+/// The models `classify` may consult besides the rules.
+#[derive(Clone, Copy, Default)]
+pub struct Models<'a> {
+    /// The embedded column model (see [`model`]).
+    pub columns: bool,
+    /// A model finding entities in free text (NER), for prose columns
+    /// (`notes`, `comment`…). Rules always look inside the text; this adds
+    /// people, places and organizations.
+    pub text: Option<&'a dyn EntityModel>,
+}
+
+impl<'a> Models<'a> {
+    /// Rules only (`--no-model`).
+    pub fn rules_only() -> Self {
+        Models::default()
+    }
+
+    /// Rules and the embedded column model: the default of `init` and `check`.
+    pub fn embedded() -> Self {
+        Models {
+            columns: true,
+            text: None,
+        }
+    }
+
+    /// Rules only, or with the embedded column model.
+    pub fn columns(enabled: bool) -> Self {
+        Models {
+            columns: enabled,
+            text: None,
+        }
+    }
+
+    pub fn with_text(self, text: &'a dyn EntityModel) -> Self {
+        Models {
+            text: Some(text),
+            ..self
+        }
     }
 }
 
@@ -139,18 +189,30 @@ pub fn classify_by_name(column: &str) -> Classification {
     if w.has(&["email", "mail", "courriel"]) || w.has_prefix(&["email", "courriel"]) {
         return sensitive("email", "name");
     }
-    if w.has(&["first_name", "given_name", "prenom"]) || w.has_prefix(&["firstname", "prenom"]) {
+    if w.has(&["first_name", "given_name", "prenom", "fname", "forename"])
+        || w.has_prefix(&["firstname", "prenom", "givenname", "forename"])
+    {
         return sensitive("first_name", "name");
     }
-    if w.has(&["last_name", "family_name", "surname", "nom"])
-        || w.has_prefix(&["lastname", "surname"])
+    if w.has(&["last_name", "family_name", "surname", "nom", "lname"])
+        || w.has_prefix(&["lastname", "surname", "familyname"])
     {
         return sensitive("last_name", "name");
     }
-    if w.has(&["phone", "tel", "mobile", "telephone"]) || w.has_prefix(&["phone", "telephone"]) {
+    if w.has(&[
+        "phone",
+        "tel",
+        "mobile",
+        "telephone",
+        "portable",
+        "gsm",
+        "fax",
+        "cell",
+    ]) || w.has_prefix(&["phone", "telephone", "cellphone"])
+    {
         return sensitive("phone", "name");
     }
-    if w.has(&["iban", "bban", "account_number"]) {
+    if w.has(&["iban", "bban", "account_number", "rib"]) {
         return sensitive("iban", "name");
     }
     if w.has(&["bic", "swift"]) {
@@ -159,12 +221,13 @@ pub fn classify_by_name(column: &str) -> Classification {
     if w.has(&["ip_address", "ip_addr", "remote_addr"]) || w.last() == "ip" {
         return sensitive("ip", "name");
     }
-    if w.has(&["address", "adresse", "street", "rue", "line1", "line2"])
-        || w.has_prefix(&["address", "adresse"])
+    if w.has(&[
+        "address", "adresse", "street", "rue", "line1", "line2", "adr", "addr",
+    ]) || w.has_prefix(&["address", "adresse"])
     {
         return sensitive("address_line", "name");
     }
-    if w.has(&["city", "ville", "town"]) {
+    if w.has(&["city", "ville", "town", "commune", "localite", "locality"]) {
         return sensitive("city", "name");
     }
     if w.has(&["zip", "postcode", "postal_code", "code_postal"])
@@ -215,9 +278,14 @@ pub fn classify_by_name(column: &str) -> Classification {
             score += 0.5;
             hits.push("name");
         }
-        if w.has_suffix(&["holder"]) {
+        if w.has_suffix(&["holder"]) || w.has(&["titulaire"]) {
             score += 0.5;
             hits.push("holder");
+        }
+        // Abbreviated "name" (`cust_nm`, `client_nm`).
+        if w.last() == "nm" {
+            score += 0.5;
+            hits.push("nm");
         }
         if !hits.is_empty() {
             return Classification {
@@ -321,20 +389,122 @@ fn classify_by_content(sql_type: &SqlType, samples: &[Vec<u8>]) -> Classificatio
         };
     }
 
-    let avg_len: f64 =
-        texts.iter().map(|t| t.chars().count()).sum::<usize>() as f64 / texts.len() as f64;
-    if avg_len > 100.0 {
-        let pii_ratio = ratio(&|t: &str| is_email(t) || is_phone(t));
-        if pii_ratio >= 0.05 {
-            return Classification {
-                score: 0.5,
-                preset: None,
-                reason: "free text occasionally containing PII".into(),
-            };
-        }
+    // Dictionary detectors: weaker evidence than a validator (a first name is also
+    // a word, a city also a brand), so they only reach the review zone.
+    let dictionary = [
+        (
+            ratio(&dict::is_full_name),
+            "full_name",
+            "content (first + last names)",
+        ),
+        (
+            ratio(&dict::is_first_name),
+            "first_name",
+            "content (first names)",
+        ),
+        (
+            ratio(&dict::is_last_name),
+            "last_name",
+            "content (last names)",
+        ),
+        (ratio(&dict::is_city), "city", "content (cities)"),
+    ];
+    if let Some((_, preset, reason)) = dictionary
+        .iter()
+        .filter(|(r, _, _)| *r >= DICTIONARY_RATIO)
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+    {
+        return Classification {
+            score: DICTIONARY_SCORE,
+            preset: Some(preset),
+            reason: (*reason).into(),
+        };
     }
 
+    // Prose (`notes`, `comment`) is analyzed separately, inside the text: see
+    // `classify_free_text`.
     Classification::none()
+}
+
+/// At most this many samples of a prose column go through text detection (a
+/// NER model takes a few milliseconds per sample).
+const MAX_TEXT_SAMPLES: usize = 50;
+/// Share of samples with personal data inside from which a prose column is
+/// reported.
+const TEXT_PII_RATIO: f64 = 0.05;
+
+/// Sentences rather than values: mostly several words, 20+ characters on average.
+fn looks_like_prose(sql_type: &SqlType, samples: &[Vec<u8>]) -> bool {
+    if samples.is_empty() || *sql_type == SqlType::Json {
+        return false;
+    }
+    let texts: Vec<&[u8]> = samples
+        .iter()
+        .take(MAX_TEXT_SAMPLES)
+        .map(Vec::as_slice)
+        .collect();
+    let spaced = texts
+        .iter()
+        .filter(|t| t.trim_ascii().contains(&b' '))
+        .count();
+    let avg_len = texts.iter().map(|t| t.len()).sum::<usize>() as f64 / texts.len() as f64;
+    spaced * 2 >= texts.len() && avg_len >= 20.0
+}
+
+/// Signal 4, for prose columns: personal data **inside** the text (an email or
+/// a phone number in a comment, a name in a note), found by `text::detect`
+/// with the rules and, when given, a NER model. Review zone only: free text is
+/// a human decision.
+fn classify_free_text(
+    samples: &[Vec<u8>],
+    model: Option<&dyn EntityModel>,
+) -> Option<Classification> {
+    let samples = &samples[..samples.len().min(MAX_TEXT_SAMPLES)];
+    let mut per_kind: BTreeMap<PiiKind, usize> = BTreeMap::new();
+    let mut with_pii = 0;
+    let mut by_model = false;
+    for sample in samples {
+        let sample = String::from_utf8_lossy(sample);
+        // A failing model only loses its own signal: the rules still ran.
+        let spans = text::detect(&sample, model)
+            .or_else(|_| text::detect(&sample, None))
+            .unwrap_or_default();
+        // An organization alone (a company, a shop) is not personal data.
+        let mut kinds: Vec<PiiKind> = spans
+            .iter()
+            .filter(|s| s.kind != PiiKind::Organization)
+            .inspect(|s| by_model |= s.source == Source::Model)
+            .map(|s| s.kind)
+            .collect();
+        kinds.sort();
+        kinds.dedup();
+        if !kinds.is_empty() {
+            with_pii += 1;
+        }
+        for kind in kinds {
+            *per_kind.entry(kind).or_default() += 1;
+        }
+    }
+    let share = with_pii as f64 / samples.len() as f64;
+    if share < TEXT_PII_RATIO {
+        return None;
+    }
+    let mut kinds: Vec<(PiiKind, usize)> = per_kind.into_iter().collect();
+    kinds.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    let detail: Vec<String> = kinds
+        .iter()
+        .take(3)
+        .map(|(kind, n)| {
+            let pct = (*n as f64 / samples.len() as f64 * 100.0).round();
+            format!("{} {pct}%", kind.label(text::Lang::En).to_lowercase())
+        })
+        .collect();
+    let source = if by_model { "text model" } else { "text rules" };
+    Some(Classification {
+        score: (0.5 + 0.25 * share.min(1.0)).min(0.79),
+        preset: None,
+        reason: format!("{source} ({})", detail.join(", ")),
+    })
 }
 
 fn combine(name: Classification, content: Classification) -> Classification {
@@ -375,7 +545,7 @@ fn is_ipv6(s: &str) -> bool {
     s.trim().parse::<std::net::Ipv6Addr>().is_ok()
 }
 
-fn is_phone(s: &str) -> bool {
+pub(crate) fn is_phone(s: &str) -> bool {
     let compact: String = s.chars().filter(|c| !c.is_whitespace()).collect();
     if let Some(rest) = compact.strip_prefix('+') {
         rest.len() >= 8 && rest.len() <= 15 && rest.chars().all(|c| c.is_ascii_digit())
@@ -387,12 +557,12 @@ fn is_phone(s: &str) -> bool {
 }
 
 /// `len` digits (spaces allowed) passing Luhn: SIREN (9) or SIRET (14).
-fn is_luhn_number(s: &str, len: usize) -> bool {
+pub(crate) fn is_luhn_number(s: &str, len: usize) -> bool {
     let compact: String = s.chars().filter(|c| !c.is_whitespace()).collect();
     compact.len() == len && presets::luhn_is_valid(&compact)
 }
 
-fn is_iban(s: &str) -> bool {
+pub(crate) fn is_iban(s: &str) -> bool {
     let compact: String = s.chars().filter(|c| !c.is_whitespace()).collect();
     let chars: Vec<char> = compact.chars().collect();
     if chars.len() < 15 || chars.len() > 34 {
@@ -493,8 +663,62 @@ pub fn scan_dump<R: Read>(reader: R) -> Result<Vec<ScannedTable>> {
     Ok(tables)
 }
 
+/// Classifies one column from its name, declared type and content sample.
+///
+/// Rules (name, content) come first. When `models.columns` is set and the
+/// rules stay below [`THRESHOLD_MANDATORY`], the embedded model is consulted
+/// as a third signal: it can only raise the score, and never above the review
+/// zone. Prose columns are then searched inside their text (rules, plus
+/// `models.text` when given), again in the review zone only.
+pub fn classify_column(
+    name: &str,
+    sql_type: &SqlType,
+    samples: &[Vec<u8>],
+    models: &Models,
+) -> Classification {
+    let rules = combine(
+        classify_by_name(name),
+        classify_by_content(sql_type, samples),
+    );
+    let mut result = rules;
+    if models.columns
+        && !result.is_mandatory()
+        && let Some(by_model) = model::classify_by_model(name, sql_type, samples)
+    {
+        // The model agrees with a rule: keep both reasons for the reviewer.
+        result = if result.is_review() && result.preset == by_model.preset {
+            Classification {
+                score: result.score.max(by_model.score),
+                reason: format!("{} + {}", result.reason, by_model.reason),
+                ..result
+            }
+        } else {
+            combine(result, by_model)
+        };
+    }
+    if !result.is_mandatory()
+        && looks_like_prose(sql_type, samples)
+        && let Some(in_text) = classify_free_text(samples, models.text)
+    {
+        // Already in review (`free text` by name): add what the text holds.
+        result = if result.is_review() {
+            Classification {
+                score: result.score.max(in_text.score),
+                reason: format!("{} + {}", result.reason, in_text.reason),
+                ..result
+            }
+        } else {
+            in_text
+        };
+    }
+    result
+}
+
 /// Classifies every column of a scan. Returns `table.column -> Classification`.
-pub fn classify(tables: &[ScannedTable]) -> BTreeMap<(String, String), Classification> {
+pub fn classify(
+    tables: &[ScannedTable],
+    models: &Models,
+) -> BTreeMap<(String, String), Classification> {
     let mut out = BTreeMap::new();
     for table in tables {
         for column in &table.columns {
@@ -503,11 +727,9 @@ pub fn classify(tables: &[ScannedTable]) -> BTreeMap<(String, String), Classific
                 // they can't and needn't be classified.
                 continue;
             }
-            let name_score = classify_by_name(&column.name);
-            let content_score = classify_by_content(&column.sql_type, &column.samples);
             out.insert(
                 (table.name.clone(), column.name.clone()),
-                combine(name_score, content_score),
+                classify_column(&column.name, &column.sql_type, &column.samples, models),
             );
         }
     }
@@ -589,8 +811,8 @@ fn yaml_key(key: &str) -> String {
 /// sharing the same rule in every table that has it (at least 3) becomes a
 /// single `*.<name>` pattern. Written by hand rather than through serde to
 /// preserve the comments.
-pub fn render_init_yaml(tables: &[ScannedTable]) -> InitConfig {
-    let classifications = classify(tables);
+pub fn render_init_yaml(tables: &[ScannedTable], models: &Models) -> InitConfig {
+    let classifications = classify(tables, models);
     let proposals: Vec<Proposal> = classifications
         .iter()
         .filter(|(_, c)| c.is_review())
@@ -748,7 +970,7 @@ mod tests {
     fn classifies_basic_fixture_columns() {
         let input: &[u8] = include_bytes!("../../fixtures/exemples/dumps/01_basic.sql");
         let tables = scan_dump(input).unwrap();
-        let classifications = classify(&tables);
+        let classifications = classify(&tables, &Models::rules_only());
 
         let get = |t: &str, c: &str| {
             classifications
@@ -833,7 +1055,7 @@ mod tests {
             // `value` here is not an email: a `*.value` pattern would wrongly cover it.
             table("d", &[("value", &["42"])]),
         ];
-        let init = render_init_yaml(&tables);
+        let init = render_init_yaml(&tables, &Models::rules_only());
         let yaml = &init.yaml;
         assert!(
             yaml.contains("  \"*.phone\": phone  # name (3 tables)"),

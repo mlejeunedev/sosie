@@ -94,6 +94,17 @@ truncate_tables:
 
 Useful when a whole table is at risk rather than handling it column by column — columns of these tables don't need a rule, `check` exempts them automatically.
 
+## `defaults`
+
+```yaml
+defaults:
+  locale: fr_FR            # only fr_FR for now
+  on_unclassified: fail    # or keep: let transform run with uncovered sensitive columns
+  model: on                # or off: init/check use the rules only, not the embedded model
+```
+
+`model` only affects detection in `init` and `check` (the model's suggestions always land in `review:`); `transform` never consults it.
+
 ## `anonymize` or `pseudonymize`?
 
 ```yaml
