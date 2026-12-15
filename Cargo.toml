@@ -9,15 +9,22 @@ readme = "README.md"
 keywords = ["mysql", "anonymization", "gdpr", "dump", "cli"]
 categories = ["command-line-utilities"]
 # Only what users need: no fixtures, tests, internal docs or CI files on crates.io.
+# Paths are gitignore-style: the leading `/` anchors them at the crate root
+# (a bare "README.md" would also match fixtures/eval/README.md).
 include = [
-    "src/**",
-    "Cargo.toml",
-    "Cargo.lock",
-    "README.md",
-    "README_FR.md",
-    "LICENSE.md",
-    "CHANGELOG.md",
+    "/src/**",
+    "/Cargo.toml",
+    "/Cargo.lock",
+    "/README.md",
+    "/README_FR.md",
+    "/LICENSE.md",
+    "/CHANGELOG.md",
 ]
+
+[workspace]
+# tools/sosie-train trains the detection model with Burn; it is not published
+# and sosie itself never depends on Burn (see docs/ML_DETECTION.md).
+members = [".", "tools/sosie-train", "crates/sosie-ner", "apps/sosie-desktop"]
 
 [dependencies]
 anyhow = "1.0.104"

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Sosie
+Comment=Anonymize a document, offline
+Comment[fr]=Anonymiser un document, hors ligne
+Exec=sosie-desktop %f
+Icon=sosie-desktop
+Terminal=false
+Categories=Office;Utility;
+MimeType=application/pdf;application/vnd.openxmlformats-officedocument.wordprocessingml.document;text/plain;text/markdown;text/csv;
+StartupWMClass=sosie-desktop

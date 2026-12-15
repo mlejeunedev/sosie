@@ -368,7 +368,8 @@ fn trim_range(buf: &[u8], mut start: usize, mut end: usize) -> (usize, usize) {
 // 2b. `CREATE TABLE`
 // ---------------------------------------------------------------------------
 
-fn sql_type_from_keyword(word: &str) -> SqlType {
+/// The [`SqlType`] of a MySQL type keyword (`varchar`, `longtext`, `json`…).
+pub fn sql_type_from_keyword(word: &str) -> SqlType {
     match word.to_ascii_lowercase().as_str() {
         "int" | "integer" | "tinyint" | "smallint" | "mediumint" | "bigint" | "year" => {
             SqlType::Int

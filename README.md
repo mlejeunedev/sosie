@@ -15,6 +15,18 @@
   <a href="https://github.com/mlejeunedev/sosie">GitHub</a> · <a href="https://gitlab.com/mlejeune/sosie">GitLab</a>
 </p>
 
+Sosie replaces personal data with fake but plausible values. It comes as two programs:
+
+| | **`sosie` CLI** | **Sosie desktop app** (preview) |
+|---|---|---|
+| For | developers, CI | anyone who shares documents |
+| Input | a MySQL `mysqldump` dump | a PDF, Word, CSV, text or Markdown file |
+| Output | an anonymized SQL dump, ready to import | an anonymized copy of the document |
+| How | a YAML config, checked in CI | drop the file, review, export |
+| Install | `cargo install --locked sosie` (3 MB) | from source for now ([below](#desktop-app-preview)) |
+
+Both run entirely on your machine: no server, no account, no upload. The rest of this page covers the CLI first; see [Desktop app](#desktop-app-preview) and [AI models](#ai-models) further down.
+
 ```text
 $ sosie init --from dump.sql --out sosie.yaml
 sosie.yaml generated from dump.sql: 16 rule(s), 4 decision(s) to make in `review:`.
@@ -172,6 +184,46 @@ siret          73282932000074 -> 98223307438177
 - MySQL / MariaDB `mysqldump` only.
 - Generated values use the `fr_FR` locale only.
 - No compressed output: pipe it yourself (`sosie transform … | zstd -o out.sql.zst`).
+
+## Desktop app (preview)
+
+An offline app to share a letter, a contract or a CSV export without the personal data in it.
+
+1. **Drop a document**: PDF with text, Word (`.docx`), CSV, text or Markdown.
+2. **Review**: every value found is highlighted by type (person, organization, place, e-mail, phone, IBAN…). Untick what should stay, add what was missed. A CSV column can be kept or masked in one click.
+3. **Export a copy**: values become labels (`[PERSON_1]`, in French or English) or realistic fake names, the same value always getting the same replacement. The original is never modified. An optional correspondence table, written to a separate file, maps labels back to the original values.
+
+In a PDF, masked text is **removed from the file**, not hidden under a black box, and metadata, bookmarks, comments, form fields and attachments are dropped. The copy is read back before it is saved: if a masked value is still in it, no copy is written.
+
+The app follows the system's light or dark appearance, or keeps the one you pick.
+
+**Run it from source** (macOS, Windows, Linux):
+
+```bash
+apps/sosie-desktop/packaging/fetch-model.sh   # downloads the AI model (1.1 GB, checked by SHA-256)
+cargo run --release -p sosie-desktop
+```
+
+Without the model, the app still works with rules only (e-mails, phones, IBANs, known first names and cities…). Packaging scripts for `.dmg`, Windows installer, `.deb` and `.tar.gz` are in [`apps/sosie-desktop/packaging`](apps/sosie-desktop/packaging/README.md).
+
+**Status**: being tested on macOS; Windows and Linux builds compile but have not been tried on real machines yet; packages are not signed. No downloadable release yet.
+
+**Limits**: scanned PDFs are refused (no OCR yet), and text inside images (a logo, a signature, a scan) is not masked.
+
+## AI models
+
+Rules come first everywhere: validators (IBAN, SIRET, e-mail…), keywords and open-data dictionaries (INSEE first and last names, French towns). Models only add what rules miss, and they run locally.
+
+| | Column model | Named-entity model |
+|---|---|---|
+| Used by | `sosie init` / `sosie check` (CLI) | the desktop app |
+| Finds | sensitive columns with opaque names (`CLI_NM`, `fname`) | names of people, organizations and places in free text |
+| What it is | a small network trained in Rust with [Burn](https://burn.dev) | [XLM-RoBERTa base NER](https://huggingface.co/Davlan/xlm-roberta-base-ner-hrl), run with [Candle](https://github.com/huggingface/candle) |
+| Size | ~260 KB, inside the binary | 1.1 GB, shipped with the app |
+| Guard rail | can only raise a score; its suggestions always land in `review:` | each finding is shown to you before export |
+| Turn off | `--no-model` or `defaults.model: off` | remove the model folder |
+
+The column model is in the next CLI release (see [`CHANGELOG.md`](CHANGELOG.md)). The CLI never depends on Candle, Burn or a GUI toolkit: `cargo install sosie` stays small. Details: [`docs/ML_DETECTION.md`](docs/ML_DETECTION.md).
 
 ## Documentation
 

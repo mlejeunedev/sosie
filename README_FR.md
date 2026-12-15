@@ -15,6 +15,18 @@
   <a href="https://github.com/mlejeunedev/sosie">GitHub</a> · <a href="https://gitlab.com/mlejeune/sosie">GitLab</a>
 </p>
 
+Sosie remplace les données personnelles par des valeurs fausses mais plausibles. Il se présente sous deux formes :
+
+| | **CLI `sosie`** | **Application de bureau Sosie** (aperçu) |
+|---|---|---|
+| Pour | développeurs, CI | toute personne qui partage des documents |
+| Entrée | un dump MySQL `mysqldump` | un fichier PDF, Word, CSV, texte ou Markdown |
+| Sortie | un dump SQL anonymisé, prêt à importer | une copie anonymisée du document |
+| Comment | une config YAML, vérifiée en CI | déposer le fichier, vérifier, exporter |
+| Installation | `cargo install --locked sosie` (3 Mo) | depuis les sources pour l'instant ([plus bas](#application-de-bureau-aperçu)) |
+
+Les deux tournent entièrement sur votre machine : pas de serveur, pas de compte, pas d'envoi. Cette page présente d'abord la CLI ; voir [Application de bureau](#application-de-bureau-aperçu) et [Modèles d'IA](#modèles-dia) plus bas.
+
 ```text
 $ sosie init --from dump.sql --out sosie.yaml
 sosie.yaml generated from dump.sql: 16 rule(s), 4 decision(s) to make in `review:`.
@@ -172,6 +184,46 @@ siret          73282932000074 -> 98223307438177
 - `mysqldump` MySQL / MariaDB uniquement.
 - Les valeurs générées utilisent uniquement la locale `fr_FR`.
 - Pas de sortie compressée : passez par un pipe (`sosie transform … | zstd -o out.sql.zst`).
+
+## Application de bureau (aperçu)
+
+Une application hors ligne pour partager un courrier, un contrat ou un export CSV sans les données personnelles qu'il contient.
+
+1. **Déposez un document** : PDF avec texte, Word (`.docx`), CSV, texte ou Markdown.
+2. **Vérifiez** : chaque donnée trouvée est surlignée selon son type (personne, organisation, lieu, e-mail, téléphone, IBAN…). Décochez ce qui doit rester, ajoutez ce qui manque. Une colonne de CSV se garde ou se masque d'un clic.
+3. **Exportez une copie** : les valeurs deviennent des étiquettes (`[PERSONNE_1]`, en français ou en anglais) ou de faux noms réalistes ; une même valeur reçoit toujours le même remplacement. L'original n'est jamais modifié. Une table de correspondance, en option et dans un fichier à part, permet de retrouver les valeurs d'origine.
+
+Dans un PDF, le texte masqué est **retiré du fichier**, pas caché sous un rectangle noir ; métadonnées, signets, commentaires, champs de formulaire et pièces jointes sont supprimés. La copie est relue avant d'être enregistrée : s'il y reste une valeur masquée, aucune copie n'est écrite.
+
+L'application suit l'apparence claire ou sombre du système, ou garde celle que vous choisissez.
+
+**Lancer depuis les sources** (macOS, Windows, Linux) :
+
+```bash
+apps/sosie-desktop/packaging/fetch-model.sh   # télécharge le modèle d'IA (1,1 Go, vérifié par SHA-256)
+cargo run --release -p sosie-desktop
+```
+
+Sans le modèle, l'application fonctionne avec les règles seules (e-mails, téléphones, IBAN, prénoms et villes connus…). Les scripts de paquets `.dmg`, installeur Windows, `.deb` et `.tar.gz` sont dans [`apps/sosie-desktop/packaging`](apps/sosie-desktop/packaging/README.md).
+
+**État** : en test sur macOS ; les versions Windows et Linux compilent mais n'ont pas encore été essayées sur de vraies machines ; les paquets ne sont pas signés. Pas encore de version à télécharger.
+
+**Limites** : les PDF scannés sont refusés (pas encore d'OCR), et le texte contenu dans une image (logo, signature, scan) n'est pas masqué.
+
+## Modèles d'IA
+
+Partout, les règles passent d'abord : validateurs (IBAN, SIRET, e-mail…), mots-clés et dictionnaires issus de données ouvertes (prénoms et noms INSEE, communes). Les modèles ajoutent seulement ce que les règles manquent, et tournent en local.
+
+| | Modèle colonnes | Modèle d'entités nommées |
+|---|---|---|
+| Utilisé par | `sosie init` / `sosie check` (CLI) | l'application de bureau |
+| Trouve | les colonnes sensibles aux noms opaques (`CLI_NM`, `fname`) | les noms de personnes, d'organisations et de lieux dans le texte libre |
+| Nature | un petit réseau entraîné en Rust avec [Burn](https://burn.dev) | [XLM-RoBERTa base NER](https://huggingface.co/Davlan/xlm-roberta-base-ner-hrl), exécuté avec [Candle](https://github.com/huggingface/candle) |
+| Taille | ~260 Ko, dans le binaire | 1,1 Go, livré avec l'application |
+| Garde-fou | ne peut que relever un score ; ses suggestions vont toujours dans `review:` | chaque donnée trouvée vous est montrée avant l'export |
+| Désactiver | `--no-model` ou `defaults.model: off` | retirer le dossier du modèle |
+
+Le modèle colonnes arrive dans la prochaine version de la CLI (voir [`CHANGELOG.md`](CHANGELOG.md)). La CLI ne dépend jamais de Candle, de Burn ni d'une bibliothèque d'interface : `cargo install sosie` reste léger. Détails : [`docs/ML_DETECTION.md`](docs/ML_DETECTION.md).
 
 ## Documentation
 

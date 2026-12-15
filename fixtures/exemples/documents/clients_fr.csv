@@ -1,0 +1,6 @@
+id;client;email;telephone;ville;commentaire;montant
+1;Hélène Rousseau;helene.rousseau@exemple.fr;06 12 34 56 78;Besançon;Rappeler Mme Rousseau avant vendredi;125,40
+2;Julien Moreau;julien.moreau@exemple.fr;07 98 76 54 32;Nantes;Client fidèle, RAS;89,00
+3;Sophie Lambert;s.lambert@exemple.fr;01 45 67 89 10;Paris;Livraison chez son voisin M. Paul Girard;42,15
+4;Hélène Rousseau;helene.rousseau@exemple.fr;06 12 34 56 78;Besançon;Retour produit accepté;-125,40
+5;Marc Lefebvre;marc.lefebvre@exemple.fr;04 72 11 22 33;Lyon;Écrire à compta@exemple.fr pour la facture;310,00

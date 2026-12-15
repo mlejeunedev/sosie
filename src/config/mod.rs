@@ -86,6 +86,24 @@ pub struct Defaults {
     pub locale: String,
     #[serde(default)]
     pub on_unclassified: OnUnclassified,
+    /// Whether `init`/`check` consult the embedded detection model.
+    #[serde(default)]
+    pub model: ModelMode,
+}
+
+/// `defaults.model`: `on` (default) or `off` for strictly rule-based detection.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ModelMode {
+    #[default]
+    On,
+    Off,
+}
+
+impl ModelMode {
+    pub fn enabled(self) -> bool {
+        self == ModelMode::On
+    }
 }
 
 fn default_locale() -> String {
@@ -97,6 +115,7 @@ impl Default for Defaults {
         Self {
             locale: default_locale(),
             on_unclassified: OnUnclassified::default(),
+            model: ModelMode::default(),
         }
     }
 }

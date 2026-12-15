@@ -4,6 +4,22 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Model-assisted detection** in `init` and `check`: a small model embedded in the binary (~260 KB, pure Rust inference, no download) suggests columns the rules miss — opaque names (`CLI_NM`, `fname`), neutral names holding names or cities. It can only raise a score and stays in the review zone: its suggestions always go to `review:` with a `model (label, p=…)` comment. `--no-model` and `defaults.model: off` turn it off.
+- Content detection of first names, last names, full names and cities through embedded French + English dictionaries built from open data (INSEE, US Census: ~5,600 first names, ~12,500 last names, ~32,700 French communes; review zone).
+- More column-name synonyms: `fname`, `lname`, `forename`, `gsm`, `fax`, `cell`, `rib`, `adr`, `addr`, `commune`, `titulaire`, `*_nm`…
+- `init` and `check` look **inside** prose columns (`notes`, `comment`…) for emails, phones, IBAN, SIREN/SIRET, VAT numbers, IP addresses, street addresses and names after a civility; the reason says what was found (`text rules (person 50%, phone 50%)`). Review zone only.
+- Library: `sosie::text`, the detection and replacement of personal data inside free text (`text::detect`, `text::Redactor` with consistent labels such as `[PERSON_1]` or realistic fakes), with an `EntityModel` trait to plug a NER model.
+- Library: `text::PiiKind::Other` (`[DATA_1]`, `[DONNEE_1]` in French), for values added by hand that fit no other kind.
+
+### Changed
+
+- Library: `scan::classify`, `scan::classify_column` and `scan::render_init_yaml` take a `&scan::Models` (`Models::rules_only()`, `Models::embedded()`, `.with_text(model)`) instead of a `use_model: bool`.
+- The crates.io package `include` list is anchored at the crate root (`/README.md`…): a bare pattern also matched nested files.
+
 ## [0.2.1] - 2026-12-12
 
 ### Added
