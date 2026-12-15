@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-15
+
 ### Added
 
 - **Model-assisted detection** in `init` and `check`: a small model embedded in the binary (~260 KB, pure Rust inference, no download) suggests columns the rules miss — opaque names (`CLI_NM`, `fname`), neutral names holding names or cities. It can only raise a score and stays in the review zone: its suggestions always go to `review:` with a `model (label, p=…)` comment. `--no-model` and `defaults.model: off` turn it off.
@@ -14,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `init` and `check` look **inside** prose columns (`notes`, `comment`…) for emails, phones, IBAN, SIREN/SIRET, VAT numbers, IP addresses, street addresses and names after a civility; the reason says what was found (`text rules (person 50%, phone 50%)`). Review zone only.
 - Library: `sosie::text`, the detection and replacement of personal data inside free text (`text::detect`, `text::Redactor` with consistent labels such as `[PERSON_1]` or realistic fakes), with an `EntityModel` trait to plug a NER model.
 - Library: `text::PiiKind::Other` (`[DATA_1]`, `[DONNEE_1]` in French), for values added by hand that fit no other kind.
+- README: presents the new Sosie desktop app, which anonymizes PDF, Word, CSV and text documents offline, and the AI models. The app is released separately (`desktop-v*` tags) and is not part of this crate: `cargo install sosie` still installs the CLI only.
 
 ### Changed
 
@@ -76,6 +79,8 @@ First public release.
 - MySQL only, `fr_FR` locale only.
 - No compressed output: compress it yourself (`sosie transform … | zstd -o out.sql.zst`).
 
+[Unreleased]: https://github.com/mlejeunedev/sosie/compare/v0.3.0...HEAD
 [0.1.0]: https://github.com/mlejeunedev/sosie/releases/tag/v0.1.0
 [0.2.0]: https://github.com/mlejeunedev/sosie/releases/tag/v0.2.0
 [0.2.1]: https://github.com/mlejeunedev/sosie/releases/tag/v0.2.1
+[0.3.0]: https://github.com/mlejeunedev/sosie/releases/tag/v0.3.0
