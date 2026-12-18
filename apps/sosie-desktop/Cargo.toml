@@ -1,6 +1,6 @@
 [package]
 name = "sosie-desktop"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "Offline desktop app: drop a document, get a copy with its personal data replaced (sosie + NER)"
 license = "MIT OR Apache-2.0"

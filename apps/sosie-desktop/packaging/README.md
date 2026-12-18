@@ -32,4 +32,4 @@ The workflow does not sign yet: it needs the certificates as repository secrets.
 
 ## Icons
 
-`icons/` is made from the symbol of `docs/logo-sosie.png`.
+`icons/` is made from the desktop icon sources in `docs/icons/desktop/`: `sosie.icns` (macOS, built with `iconutil` from the 16 to 1024 px PNGs), `sosie.ico` (Windows) and `sosie.png` (Linux and the window icon, 256 px).
