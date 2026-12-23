@@ -4,7 +4,13 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.3.1] - 2026-12-23
+
+### Fixed
+
+- `init`, `check` and `transform` no longer panic on accented values that are 13 bytes long, such as `BâtimentJava`: the French VAT number check sliced them in the middle of a character. In `init`, the crash came at the end of the scan, before the config was written.
+- Library: `presets::iban_is_valid` returns `false` on non-ASCII input instead of panicking.
+- `date_shift` leaves a date with an absurd year (above 1,000,000) as is, and `iban` ignores symbols when it computes the check digits of a value that is not an IBAN: both used to overflow silently.
 
 ## [0.3.0] - 2026-12-15
 

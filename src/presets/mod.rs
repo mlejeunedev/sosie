@@ -436,8 +436,11 @@ impl Preset for VatPreset {
         let original = String::from_utf8_lossy(&original);
         let compact: String = original.chars().filter(|c| !c.is_whitespace()).collect();
         let digits = digits_of(&compact);
-        let is_fr =
-            compact.len() == 13 && compact[..2].eq_ignore_ascii_case("FR") && digits.len() == 11;
+        // ASCII first: slicing by bytes panics inside a multi-byte character.
+        let is_fr = compact.is_ascii()
+            && compact.len() == 13
+            && compact[..2].eq_ignore_ascii_case("FR")
+            && digits.len() == 11;
         if is_fr {
             let siren = fake_siren(&mut seed_for(ctx.key, "siren", &digits[2..]).rng());
             let mut fake = format!("{:02}", vat_fr_key(&siren)).into_bytes();
@@ -460,7 +463,8 @@ impl Preset for VatPreset {
 /// Validates the mod-97 check digits of an IBAN (without spaces). Used by
 /// `scan` for content-based detection.
 pub fn iban_is_valid(iban: &str) -> bool {
-    if iban.len() < 8 {
+    // ASCII only: slicing by bytes panics inside a multi-byte character.
+    if iban.len() < 8 || !iban.bytes().all(|b| b.is_ascii_alphanumeric()) {
         return false;
     }
     let country = &iban[0..2];
@@ -473,12 +477,9 @@ fn iban_check_digits(country: &str, bban: &str) -> String {
     // Rearrange: BBAN + country + "00", letters converted to digits (A=10..Z=35).
     let rearranged = format!("{bban}{country}00");
     let mut numeric = String::with_capacity(rearranged.len() * 2);
-    for c in rearranged.chars() {
-        if c.is_ascii_digit() {
-            numeric.push(c);
-        } else {
-            numeric.push_str(&(c.to_ascii_uppercase() as u32 - 'A' as u32 + 10).to_string());
-        }
+    // Anything else (`+`, `é`…) only shows up in values that are not IBANs: skipped.
+    for value in rearranged.chars().filter_map(|c| c.to_digit(36)) {
+        numeric.push_str(&value.to_string());
     }
     let mut remainder: u64 = 0;
     for c in numeric.chars() {
@@ -559,7 +560,9 @@ fn vat_fr_key(siren: &[u8]) -> u64 {
 /// Validates a French VAT number (`FRkk` + SIREN, no spaces). Used by `scan`.
 pub fn vat_fr_is_valid(vat: &str) -> bool {
     let bytes = vat.as_bytes();
-    bytes.len() == 13
+    // ASCII first: slicing by bytes panics inside a multi-byte character.
+    vat.is_ascii()
+        && bytes.len() == 13
         && vat[..2].eq_ignore_ascii_case("FR")
         && bytes[2..].iter().all(u8::is_ascii_digit)
         && vat[2..4].parse::<u64>().ok() == Some(vat_fr_key(&bytes[4..]))
@@ -587,7 +590,8 @@ fn parse_date(s: &str) -> Option<ParsedDate> {
     let year: i64 = it.next()?.parse().ok()?;
     let month: u32 = it.next()?.parse().ok()?;
     let day: u32 = it.next()?.parse().ok()?;
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+    // The year bound only keeps the day arithmetic far from overflowing.
+    if year > 1_000_000 || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
         return None;
     }
     Some(ParsedDate {
@@ -801,5 +805,46 @@ mod tests {
         assert!(vat_fr_is_valid(&vat.replace(' ', "")));
         let foreign = apply_str(&VatPreset, "vat", "DE123456789");
         assert!(foreign.starts_with("DE") && foreign.len() == 11);
+    }
+
+    #[test]
+    fn validators_reject_non_ascii_without_panicking() {
+        // 13 bytes, like a French VAT number, with `â` across byte 2.
+        assert_eq!("BâtimentJava".len(), 13);
+        for s in [
+            "BâtimentJava",
+            "FR7é2829320a",
+            "ééééééé",
+            "日本語日本",
+            "FRé32829320",
+        ] {
+            assert!(!vat_fr_is_valid(s), "{s}");
+            assert!(!iban_is_valid(s), "{s}");
+        }
+    }
+
+    #[test]
+    fn vat_preset_accepts_non_ascii_values() {
+        // No digits to replace: kept as is, like any other text.
+        assert_eq!(apply_str(&VatPreset, "vat", "BâtimentJava"), "BâtimentJava");
+    }
+
+    #[test]
+    fn iban_preset_accepts_values_that_are_not_ibans() {
+        for s in ["+3344000", "-- aucun --", "éà123456"] {
+            let out = apply_str(&IbanPreset, "iban", s);
+            assert!(
+                out.chars().skip(2).all(|c| c.is_ascii_alphanumeric()),
+                "{out}"
+            );
+        }
+    }
+
+    #[test]
+    fn date_shift_leaves_absurd_years_alone() {
+        let preset = DateShiftPreset { days: 30 };
+        for s in ["99999999999999999-01-12", "9223372036854775807-01-12"] {
+            assert_eq!(apply_str(&preset, "date_shift", s), s);
+        }
     }
 }
