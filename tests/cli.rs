@@ -367,3 +367,61 @@ fn transform_can_write_to_dev_null() {
         String::from_utf8_lossy(&out.stderr)
     );
 }
+
+/// `BâtimentJava` is 13 bytes long, like a French VAT number, with a two-byte
+/// character across byte 2: slicing it as ASCII used to panic.
+#[test]
+fn accented_values_do_not_panic() {
+    let dir = scratch("accented");
+    let dump = dir.join("dump.sql");
+    fs::write(
+        &dump,
+        "CREATE TABLE `site` (\n  `id` int NOT NULL,\n  `label` varchar(50) DEFAULT NULL\n);\n\
+         INSERT INTO `site` VALUES (1,'BâtimentJava');\n",
+    )
+    .unwrap();
+
+    let generated = dir.join("generated.yaml");
+    let out = sosie(
+        &dir,
+        &[
+            "init",
+            "--from",
+            path_str(&dump),
+            "--out",
+            path_str(&generated),
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(generated.exists());
+
+    let config = dir.join("vat.yaml");
+    fs::write(
+        &config,
+        "version: 1\nsource:\n  kind: mysql\nmode: anonymize\ntables:\n  site:\n    label: vat\n",
+    )
+    .unwrap();
+    let clean = dir.join("clean.sql");
+    let out = sosie(
+        &dir,
+        &[
+            "transform",
+            "--from",
+            path_str(&dump),
+            "--config",
+            path_str(&config),
+            "--out",
+            path_str(&clean),
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(fs::read_to_string(&clean).unwrap().contains("INSERT INTO"));
+}

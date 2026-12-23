@@ -201,6 +201,16 @@ struct Token<'a> {
 /// previous one) always joins the current entity, whatever its own tag: models
 /// often tag `Lef` `B-PER` and `ebvre` `O`.
 fn aggregate(text: &str, tokens: &[Token]) -> Vec<Entity> {
+    // Offsets come from the tokenizer: widen any that falls inside a character,
+    // slicing there would panic.
+    let tokens: Vec<Token> = tokens
+        .iter()
+        .map(|t| Token {
+            start: text.floor_char_boundary(t.start),
+            end: text.ceil_char_boundary(t.end),
+            ..*t
+        })
+        .collect();
     let mut out: Vec<Entity> = Vec::new();
     let mut current: Option<(Entity, usize)> = None; // (entity, token count)
 
@@ -426,5 +436,34 @@ mod tests {
             assert_eq!(&text[*offset..*offset + chunk.len()], *chunk);
             assert!(chunk.len() <= 20);
         }
+    }
+
+    #[test]
+    fn offsets_inside_a_character_are_widened() {
+        let text = "Zoé Élan";
+        // Token ends inside `é` (bytes 2..4), next one starts inside `É` (5..7).
+        let tokens = [
+            Token {
+                start: 0,
+                end: 3,
+                label: "B-PER",
+                prob: 0.9,
+            },
+            Token {
+                start: 3,
+                end: 4,
+                label: "O",
+                prob: 0.9,
+            },
+            Token {
+                start: 6,
+                end: 99,
+                label: "B-LOC",
+                prob: 0.9,
+            },
+        ];
+        let entities = aggregate(text, &tokens);
+        let found: Vec<&str> = entities.iter().map(|e| &text[e.start..e.end]).collect();
+        assert_eq!(found, ["Zoé", "Élan"]);
     }
 }
